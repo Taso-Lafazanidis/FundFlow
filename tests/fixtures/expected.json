@@ -1,0 +1,11 @@
+{
+  "counts": [5,4],
+  "cents": [5700000,5000000,700000],
+  "groups": [
+    ["A","matched",0,[2],[3]],
+    ["B","amount mismatch",50000,[3],[5]],
+    ["C","internal only",800000,[4],[]],
+    ["D","administrator only",-250000,[],[2]],
+    ["E","duplicate",100000,[5,6],[4]]
+  ]
+}
