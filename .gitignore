@@ -1,0 +1,9 @@
+.venv/
+.local/
+__pycache__/
+.pytest_cache/
+reports/
+.env*
+*.csv
+!tests/fixtures/*.csv
+.DS_Store
