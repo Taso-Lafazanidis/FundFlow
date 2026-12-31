@@ -1,0 +1,15 @@
+[
+  {"name":"plain","text":"a,b\n1,2\n","rows":[[1,["a","b"]],[2,["1","2"]]]},
+  {"name":"byte order mark and windows line ends","text":"\ufeffa,b\r\n1,2\r\n","rows":[[1,["a","b"]],[2,["1","2"]]]},
+  {"name":"no final newline","text":"a\n1","rows":[[1,["a"]],[2,["1"]]]},
+  {"name":"quotes, commas and escaped quotes","text":"a,b\n\"x, y\",\"say \"\"hi\"\"\"\n","rows":[[1,["a","b"]],[2,["x, y","say \"hi\""]]]},
+  {"name":"multiline field","text":"a,b\n\"x\ny\",1\nz,2\n","rows":[[1,["a","b"]],[2,["x\ny","1"]],[4,["z","2"]]]},
+  {"name":"blank and comma-only lines skipped","text":"a,b\n\n , \n1,2\n","rows":[[1,["a","b"]],[4,["1","2"]]]},
+  {"name":"empty fields kept","text":"a,b,c\n,,1\n1,,\n","rows":[[1,["a","b","c"]],[2,["","","1"]],[3,["1","",""]]]},
+  {"name":"quote inside an unquoted field","text":"a\n5\" pipe\n","rows":[[1,["a"]],[2,["5\" pipe"]]]},
+  {"name":"spaces kept","text":" a , b\n","rows":[[1,[" a "," b"]]]},
+  {"name":"old mac line ends","text":"a,b\r1,2\r","rows":[[1,["a","b"]],[2,["1","2"]]]},
+  {"name":"unclosed quote","text":"a\n\"x\n","error":true},
+  {"name":"text after a closing quote","text":"a\n\"x\"y\n","error":true},
+  {"name":"nothing","text":"","rows":[]}
+]

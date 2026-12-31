@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FundFlow: find where two ledgers disagree</title>
+  <meta name="description" content="Compare a fund's own ledger with its administrator's and trace every difference to the original row.">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    // Follow the system unless the visitor chose a theme. Runs first so the page never flashes.
+    (() => {
+      const root = document.documentElement, system = matchMedia('(prefers-color-scheme:dark)');
+      const saved = () => { try { return localStorage.getItem('fundflow-theme'); } catch { return null; } };
+      const apply = () => { root.dataset.theme = saved() ?? (system.matches ? 'dark' : 'light'); };
+      apply();
+      system.addEventListener('change', apply);
+      addEventListener('storage', apply);
+    })();
+  </script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 2h6v12H1zM9 2h6v8H9z' fill='%23447fe0'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="./"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 2h6v12H1zM9 2h6v8H9z"/></svg>FundFlow</a>
+    <span id="where">Runs in your browser. Files stay on this device.</span>
+    <button type="button" class="quiet" id="theme"><span class="to-light">Light theme</span><span class="to-dark">Dark theme</span></button>
+  </header>
+  <main id="app"><noscript>FundFlow needs JavaScript to compare files in your browser.</noscript></main>
+  <p id="live" class="sr" role="status"></p>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -2,7 +2,17 @@
 
 Compare two complete synthetic USD ledger snapshots, account for every source line and investigate differences. No network service, cloud account or homelab is required.
 
-## Try it on this Mac
+## Web app
+
+    cd web
+    npm install
+    npm run dev
+
+Load the example or two CSV files, open a difference to see both original rows, resolve it with a note, and replace a file to see what closed. Everything runs in the browser, including PostgreSQL ([PGlite](https://pglite.dev)), so there is no server and files never leave the device. Refreshing clears it. `npm run build` creates a static site in `web/dist`. The first visit downloads roughly 6 to 10 MB, depending on how the host compresses it.
+
+The app and the command line run the same SQL files in `sql/`. Tests: `npm test`, and `npm run e2e` in Chromium, Firefox and WebKit after `npx playwright install`.
+
+## Command line
 
 Double-click **Run FundFlow.command** to run the demonstration and open the local HTML report. Or use Terminal in this folder.
 

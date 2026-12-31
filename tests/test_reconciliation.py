@@ -1,7 +1,7 @@
 import json
 import pytest
 from fundflow.local import ROOT,database
-from fundflow.pipeline import reconcile,report
+from fundflow.pipeline import reconcile,report,split
 
 FIX=ROOT/"tests/fixtures"
 LEFT=FIX/"internal.csv"
@@ -212,3 +212,15 @@ def test_many_unmatched_rows_stay_fast(db,tmp_path):
     finally:
         db.execute("RESET statement_timeout")
     assert len(data["results"])==30000 and len(data["set_aside"])==10000
+
+CASES=json.loads((FIX/"csv_cases.json").read_text())
+
+# The browser version splits CSV in TypeScript. Both must pass the same cases.
+@pytest.mark.parametrize("case",CASES,ids=[c["name"] for c in CASES])
+def test_csv_splitting(case):
+    payload=case["text"].encode()
+    if case.get("error"):
+        with pytest.raises(ValueError):
+            list(split("internal",payload))
+    else:
+        assert [[line,fields] for line,fields in split("internal",payload)]==case["rows"]
