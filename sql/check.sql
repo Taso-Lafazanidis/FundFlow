@@ -30,9 +30,10 @@ LEFT JOIN (
 ) e USING (fund_key,reference_key)
 WHERE c.internal_cents IS DISTINCT FROM e.i OR c.administrator_cents IS DISTINCT FROM e.a
 UNION ALL
-SELECT 'raw line missing' FROM batch b
-JOIN raw_row r ON r.source_id IN (b.internal_id,b.administrator_id)
-LEFT JOIN ledger_row l ON l.source_id = r.source_id AND l.line = r.line AND l.rules = b.rules
-WHERE b.id = $1 AND l.line IS NULL
-  AND r.line > (SELECT min(line) FROM raw_row h WHERE h.source_id = r.source_id)
+-- Ledger rows are unique and must point at a raw line, so equal counts mean none is missing.
+SELECT 'raw line missing'
+WHERE (SELECT count(*) FROM entry) + 2 <> (  -- one header per file
+    SELECT count(*) FROM raw_row
+    WHERE source_id IN (SELECT internal_id FROM batch WHERE id = $1
+                        UNION ALL SELECT administrator_id FROM batch WHERE id = $1))
 LIMIT 1

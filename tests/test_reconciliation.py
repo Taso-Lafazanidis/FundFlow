@@ -193,6 +193,7 @@ def test_unusable_file_explains_itself(db,tmp_path,content,message):
     "UPDATE comparison SET internal_lines='{2,2}' WHERE batch_id=%s AND reference='A'",
     "UPDATE comparison SET internal_cents=internal_cents+1 WHERE batch_id=%s AND reference='A'",
     "DELETE FROM comparison WHERE batch_id=%s AND reference='A'",
+    "INSERT INTO raw_row SELECT internal_id,99,'{lost}' FROM batch WHERE id=%s",
     "UPDATE comparison SET internal_lines=CASE reference WHEN 'A' THEN '{3}' ELSE '{2}' END::int[] WHERE batch_id=%s AND reference IN ('A','B')",
 ])
 def test_damaged_result_is_never_reported(db,damage):
