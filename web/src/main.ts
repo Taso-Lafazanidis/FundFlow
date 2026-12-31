@@ -16,20 +16,31 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, 
   node.append(...children.filter((c): c is Node | string => c !== null && c !== undefined && c !== false));
   return node;
 }
+const ICON = { check: 'M3 8.5l3.2 3.2L13 4.8', alert: 'M8 5v3.6M8 11.2v.1M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8z' };
+function icon(name: keyof typeof ICON) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', ICON[name]);
+  svg.append(path);
+  return svg;
+}
 
 /* The database lives in a worker. */
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 const waiting = new Map<number, { resolve(v: unknown): void; reject(e: Error): void }>();
 let calls = 0;
 let broken = '';
+let ready = false;
 const fail = (message: string) => {
   broken = message;
   for (const w of waiting.values()) w.reject(new Error(message));
   waiting.clear();
 };
 worker.onmessage = ({ data }) => {
-  if (data.ready) return;
-  if (data.failed) return fail(`The database could not start in this browser. ${data.failed}`);
+  if (data.ready) { ready = true; return; }
+  if (data.failed) return fail(/fetch|network|load/i.test(data.failed) ? 'The database didn’t download. Check your connection, then reload the page.' : `The database could not start in this browser. ${data.failed}`);
   const w = waiting.get(data.id);
   waiting.delete(data.id);
   if ('error' in data) w?.reject(new Error(data.error));
@@ -61,6 +72,8 @@ let example = false;
 let busy = false;
 let error = '';
 let before: { gap: bigint } | null = null;
+// With enough room, the open payment sits beside the list. Otherwise it opens under its row.
+const wide = matchMedia('(min-width:1080px)');
 
 const key = (i: Item) => JSON.stringify([i.fund_key, i.reference_key]);
 const total = (b: Batch, side: Side) => b.items.reduce((sum, i) => sum + BigInt(i[side]), 0n);
@@ -79,29 +92,26 @@ async function take(side: Side, list: FileList | null | undefined) {
     return render();
   }
   const chosen = { ...files, [side]: { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) } };
-  if (batch) {
-    example = false;
-    return compare(chosen);
-  }
+  if (batch) return compare(chosen);
   files = chosen;
   render();
   document.querySelector<HTMLElement>(files.internal && files.administrator ? '#compare' : `[data-side=${side}] input`)?.focus();
 }
 
-async function compare(next: Partial<Record<Side, LedgerFile>>) {
+async function compare(next: Partial<Record<Side, LedgerFile>>, isExample = false) {
   if (busy || !next.internal || !next.administrator) return;
   busy = true;
   error = '';
   say('Comparing the two books.');
   render();
+  if (!batch) document.querySelector<HTMLElement>('h1')?.focus();
   try {
     const result = await ask<Batch>('compare', next, batch?.id ?? null);
     before = batch ? { gap: total(batch, 'internal') - total(batch, 'administrator') } : null;
     files = next;
     batch = result;
-    view = 'review';
-    open = null;
-    shown = PAGE;
+    example = isExample;
+    show('review');
     say(`${count(counts(result).review, 'result needs', 'results need')} review.`);
   } catch (e) {
     error = friendly((e as Error).message);
@@ -113,8 +123,7 @@ async function compare(next: Partial<Record<Side, LedgerFile>>) {
 }
 
 function tryExample() {
-  example = true;
-  void compare({ internal: encode('demo-internal.csv', demoInternal), administrator: encode('demo-administrator.csv', demoAdministrator) });
+  void compare({ internal: encode('demo-internal.csv', demoInternal), administrator: encode('demo-administrator.csv', demoAdministrator) }, true);
 }
 
 function restart() {
@@ -148,25 +157,33 @@ function droppable<T extends HTMLElement>(node: T, side: Side): T {
 }
 
 function start() {
-  const leaf = (side: Side, hint: string) => droppable(h('div', { class: 'leaf drop' },
-    h('b', {}, TITLE[side]), h('p', {}, hint),
-    files[side] && h('span', { class: 'name' }, `✓ ${files[side].name}`),
+  const leaf = (side: Side, whose: string, columns: string) => droppable(h('div', { class: 'drop' },
+    h('div', {}, h('h3', {}, TITLE[side]), h('p', {}, whose),
+      files[side] ? h('p', { class: 'name' }, icon('check'), h('span', {}, files[side].name)) : h('p', { class: 'mono' }, h('span', { class: 'sr' }, 'Columns: '), columns)),
     picker(side, files[side] ? 'Choose another' : 'Choose CSV', TITLE[side])), side);
-  return [
+  return h('div', { class: 'start' },
     h('section', { class: 'intro' },
       h('h1', { tabindex: -1 }, 'Two books. One fund. Find where they disagree.'),
       h('p', {}, 'A fund keeps its own record of every payment, and so does its administrator. FundFlow compares the two and traces each difference back to the original row.'),
-      h('div', { class: 'actions' }, h('button', { class: 'main', disabled: busy, onclick: tryExample }, busy ? 'Comparing…' : 'Try the example'),
-        h('span', { class: 'empty' }, 'Three made-up funds, 22 payments, 8 problems to solve.'))),
-    h('h2', {}, 'Or compare your own'),
-    h('div', { class: 'book drops', style: 'margin-top:14px' },
-      leaf('internal', 'fund_id, reference, trade_date, event, currency, amount'),
-      h('div', { class: 'spine' }, h('span', { class: 'empty' }, 'compared with')),
-      leaf('administrator', 'Transaction, Portfolio, EffectiveDate, Activity, Value, CCY')),
-    h('div', { class: 'actions' },
-      h('button', { id: 'compare', disabled: busy || !files.internal || !files.administrator, onclick: () => void compare(files) }, 'Compare'),
-      h('span', { class: 'empty' }, 'Use made-up or non-confidential data. Refreshing the page clears everything.')),
-  ];
+      h('div', { class: 'actions' }, h('button', { class: 'main', onclick: tryExample }, 'Try the example'),
+        h('small', {}, 'Three made-up funds, 22 payments, 8 problems to solve.'))),
+    h('section', { class: 'own' },
+      h('h2', {}, 'Or compare your own'),
+      h('div', { class: 'drops' },
+        leaf('internal', 'Drop the fund’s own ledger here.', 'fund_id, reference, trade_date, event, currency, amount'),
+        leaf('administrator', 'Drop the administrator’s ledger here.', 'Transaction, Portfolio, EffectiveDate, Activity, Value, CCY')),
+      h('div', { class: 'actions' },
+        h('button', { id: 'compare', disabled: !files.internal || !files.administrator, onclick: () => void compare(files) }, 'Compare'),
+        h('small', {}, 'Use made-up or non-confidential data. Refreshing the page clears everything.'))));
+}
+
+function loading() {
+  const blocks = (n: number) => Array.from({ length: n }, () => h('i'));
+  return h('div', { class: 'results' },
+    h('div', {}, h('h1', { tabindex: -1 }, 'Comparing the two books'),
+      h('p', {}, ready ? 'Matching every payment.' : 'Starting the database. The first visit downloads it, which can take a few seconds.')),
+    h('div', { class: 'results wait', 'aria-hidden': 'true' },
+      h('div', { class: 'strip' }, ...blocks(3).map(i => h('div', {}, i))), h('div', { class: 'list' }, ...blocks(8))));
 }
 
 function changes(b: Batch) {
@@ -175,135 +192,196 @@ function changes(b: Batch) {
   const now = total(b, 'internal') - total(b, 'administrator');
   const closed = b.changes.filter(c => c.change === 'closed').map(c => c.reference);
   const parts = [n('changed') && `${n('changed')} changed`, n('new') && `${n('new')} new`, `${n('open')} still the same`].filter(Boolean).join(', ');
-  return h('p', { class: 'changes' },
+  return h('div', { class: 'changes' }, icon('check'), h('span', {},
     h('b', {}, `${count(closed.length, 'problem')} closed`), closed.length ? ` (${closed.slice(0, 5).join(', ')}${closed.length > 5 ? '…' : ''})` : '', `, ${parts}. `,
-    before && before.gap !== now && `The gap went from ${money(before.gap, true)} to ${money(now, true)}.`);
+    before && before.gap !== now && `The gap went from ${money(before.gap, true)} to ${money(now, true)}.`));
 }
 
 function results(b: Batch) {
   const c = counts(b);
   const [i, a] = [total(b, 'internal'), total(b, 'administrator')];
-  const leaf = (side: Side, sum: bigint) => droppable(h('div', { class: 'leaf' }, h('small', {}, TITLE[side]), h('b', { class: 'num' }, money(sum)),
+  const leaf = (side: Side, sum: bigint) => droppable(h('div', {}, h('small', {}, TITLE[side]), h('b', { class: 'num' }, money(sum)),
     h('small', {}, b.files[side]), picker(side, 'Replace file', TITLE[side])), side);
-  const tab = (id: View, name: string, n: number) => h('button', { 'aria-pressed': String(view === id), onclick: () => { view = id; open = null; shown = PAGE; render(); document.querySelector<HTMLElement>(`nav [aria-pressed=true]`)?.focus(); } }, `${name} ${n.toLocaleString('en-US')}`);
+  const tab = (id: View, name: string, n: number) => h('button', { 'aria-pressed': String(view === id), onclick: () => { show(id); render(); document.querySelector<HTMLElement>('nav [aria-pressed=true]')?.focus(); } }, `${name} `, h('span', { class: 'num' }, n.toLocaleString('en-US')));
   const fixed = files.administrator?.name === 'demo-administrator-corrected.csv';
-  return [
-    h('section', { class: 'intro', style: 'padding-top:16px' },
-      h('h1', { tabindex: -1 }, c.review ? `${count(c.review, 'payment needs', 'payments need')} a look` : c.resolved || c.aside ? 'Everything has been reviewed' : 'The books agree'),
-      example && h('p', {}, 'Example data. These funds and payments are made up.')),
-    h('div', { class: 'book total' }, leaf('internal', i),
-      h('div', { class: `spine${i === a ? ' even' : ''}` }, h('small', {}, 'Gap'), h('b', { class: 'num' }, money(i - a, true)), h('small', {}, 'net cash')), leaf('administrator', a)),
+  return h('div', { class: 'results' },
+    h('div', { class: 'head' },
+      h('div', {},
+        h('h1', { tabindex: -1 }, c.review ? `${count(c.review, 'payment needs', 'payments need')} a look` : c.resolved || c.aside ? 'Everything has been reviewed' : 'The books agree'),
+        example && h('p', {}, 'Example data. These funds and payments are made up.')),
+      h('div', { class: 'actions' },
+        example && !fixed && h('button', { class: 'main', disabled: busy, onclick: () => void compare({ ...files, administrator: encode('demo-administrator-corrected.csv', demoCorrected) }, true) }, busy ? 'Comparing…' : 'Load the administrator’s corrected file'),
+        h('button', { onclick: () => download(b) }, 'Download results'),
+        h('button', { class: 'quiet', disabled: busy, onclick: restart }, 'Start over'))),
+    h('div', { class: 'total' }, leaf('internal', i), leaf('administrator', a),
+      h('div', { class: `gap${i === a ? ' even' : ''}` }, h('small', {}, 'Gap'), h('b', { class: 'num' }, money(i - a, true)), h('small', {}, i === a ? 'The totals agree' : i < a ? 'The administrator’s total is higher' : 'Your total is higher'))),
     changes(b),
-    h('div', { class: 'actions' },
-      example && !fixed && h('button', { class: 'main', disabled: busy, onclick: () => void compare({ ...files, administrator: encode('demo-administrator-corrected.csv', demoCorrected) }) }, 'Load the administrator’s corrected file'),
-      h('button', { onclick: () => download(b) }, 'Download results'),
-      h('button', { onclick: restart }, 'Start over')),
     h('nav', { 'aria-label': 'Results' }, tab('review', 'Needs review', c.review), tab('resolved', 'Resolved', c.resolved), tab('matched', 'Matched', c.matched), tab('aside', 'Set aside', c.aside)),
-    view === 'aside' ? asideList(b) : itemList(b),
-  ];
+    view === 'aside' ? asideList(b) : itemList(b));
 }
 
 const EMPTY: Record<View, string> = {
-  review: 'Nothing left to review.', resolved: 'Nothing resolved yet. Open a payment, add a note and mark it resolved.',
+  review: 'Nothing left to review. Download the results to keep your notes.', resolved: 'Nothing resolved yet. Open a payment, add a note and mark it resolved.',
   matched: 'No payments matched.', aside: 'Every row could be read.',
 };
 
-function itemList(b: Batch) {
+function listed(b: Batch): Item[] {
   const items = b.items.filter(i => (view === 'matched' ? i.status === 'matched' : i.status !== 'matched' && i.resolved === (view === 'resolved')));
-  if (view === 'review') items.sort((x, y) => { const [p, q] = [gap(x), gap(y)].map(n => (n < 0n ? -n : n)) as [bigint, bigint]; return p < q ? 1 : p > q ? -1 : 0; });
-  if (!items.length) return h('div', { class: 'list' }, h('p', { class: 'none-left' }, EMPTY[view]));
-  return h('div', {},
-    h('ul', { class: 'list' }, ...items.slice(0, shown).map(i => row(b, i))),
-    items.length > shown && h('div', { class: 'actions' }, h('button', { onclick: () => { shown += PAGE; render(); } }, `Show more (${(items.length - shown).toLocaleString('en-US')} left)`)));
+  if (view === 'review') items.sort((x, y) => { const [p, q] = [size(gap(x)), size(gap(y))]; return p < q ? 1 : p > q ? -1 : 0; });
+  return items;
+}
+const size = (n: bigint) => (n < 0n ? -n : n);
+
+/** Switch lists. Beside the list there is room to show a payment, so open the first one. */
+function show(next: View, at = 0) {
+  view = next;
+  shown = PAGE;
+  const items = batch && wide.matches && next !== 'aside' ? listed(batch) : [];
+  const first = items[Math.min(at, items.length - 1)];
+  open = first ? key(first) : null;
 }
 
-function row(b: Batch, i: Item) {
+function itemList(b: Batch) {
+  const items = listed(b);
+  if (!items.length) return h('div', { class: 'list' }, h('p', { class: 'none-left' }, EMPTY[view]));
+  const most = b.items.reduce((m, i) => (size(gap(i)) > m ? size(gap(i)) : m), 0n);
+  const chosen = items.find(i => key(i) === open);
+  const move = (e: KeyboardEvent) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    const rows = [...document.querySelectorAll<HTMLElement>('.row')];
+    const next = step && rows[rows.indexOf(e.target as HTMLElement) + step];
+    if (!next || !(e.target as HTMLElement).matches('.row')) return;
+    e.preventDefault();
+    if (wide.matches) next.click();
+    else next.focus();
+  };
+  const list = h('div', {},
+    h('div', { class: 'list' },
+      h('div', { class: 'cols', 'aria-hidden': 'true' }, ...['Payment', TITLE.internal, 'Administrator', 'Gap'].map(t => h('span', {}, t))),
+      h('ul', { onkeydown: move }, ...items.slice(0, shown).map(i => row(b, i, most, i === (chosen ?? items[0]))))),
+    wide.matches && items.length > 1 && h('p', { class: 'foot' }, 'Use the up and down arrow keys to move between payments.'),
+    items.length > shown && h('div', { class: 'more' }, h('button', { onclick: () => { shown += PAGE; render(); } }, `Show more (${(items.length - shown).toLocaleString('en-US')} left)`)));
+  if (!wide.matches) return h('div', { class: 'work' }, list);
+  return h('div', { class: 'work split' }, list, h('section', { class: 'pane', 'aria-label': 'Selected payment' },
+    ...(chosen ? [paneHead(chosen), slot(b, chosen)] : [h('p', { class: 'none-left' }, 'Choose a payment to see both original rows.')])));
+}
+
+function paneHead(i: Item) {
+  const delta = gap(i);
+  return h('div', { class: 'pane-head' },
+    h('h2', {}, i.status === 'matched' ? 'Matched' : label(i.status)),
+    h('span', { class: `num${delta ? '' : ' even'}` }, delta ? money(delta, true) : 'No cash gap'),
+    h('small', {}, h('span', { class: 'mono' }, i.reference), ` in ${i.fund}`));
+}
+
+/** The original rows arrive from the database a moment later. */
+function slot(b: Batch, i: Item) {
+  const node = h('div', { class: 'detail' }, h('p', { class: 'wait' }, 'Loading the original rows…'));
+  ask<SourceRow[]>('rows', b.id, i.fund_key, i.reference_key).then(rows => node.replaceChildren(...detail(b, i, rows)), e => node.replaceChildren(problem((e as Error).message)));
+  return node;
+}
+
+function row(b: Batch, i: Item, most: bigint, tabbable: boolean) {
   const id = key(i);
   const isOpen = open === id;
+  const beside = wide.matches;
   const side = (s: Side) => {
     const at = s === 'internal' ? i.internal_lines : i.administrator_lines;
-    return h('span', {}, h('span', { class: 'sr' }, `${TITLE[s]}: `),
-      at.length ? h('span', { class: 'amount num' }, money(BigInt(i[s]))) : h('span', { class: 'none' }, i.status === 'other side set aside' ? 'Couldn’t be read' : 'No record'),
+    return h('span', {}, h('small', { class: 'cap', 'aria-hidden': 'true' }, s === 'internal' ? TITLE[s] : 'Administrator'), h('span', {}, h('span', { class: 'sr' }, `${TITLE[s]}: `),
+      at.length ? h('span', { class: 'num' }, money(BigInt(i[s]))) : h('span', { class: 'none' }, i.status === 'other side set aside' ? 'Couldn’t be read' : 'No record')),
       at.length > 0 && h('small', {}, lines(at)));
   };
   const delta = gap(i);
+  const share = most ? Number(size(delta) * 1000n / most) / 1000 : 0;
+  const bar = delta !== 0n && h('span', { class: 'bar', 'aria-hidden': 'true' }, h('i', { class: delta < 0n ? 'less' : undefined, style: `--share:${share}` }));
+  const choose = () => {
+    open = isOpen && !beside ? null : id;
+    render();
+    focusRow(id);
+  };
   const li = h('li', {},
-    h('button', { class: 'row', 'aria-expanded': String(isOpen), 'data-key': id, onclick: () => { open = isOpen ? null : id; render(); focusRow(id); } },
-      side('internal'),
-      h('span', { class: 'spine' }, h('span', { class: 'mono' }, i.reference),
-        h('span', { class: i.status === 'matched' || i.resolved ? 'done' : delta ? 'delta num' : 'even' }, i.status === 'matched' ? 'Matched' : i.resolved ? 'Resolved' : delta ? money(delta, true) : 'No cash gap'),
-        i.status !== 'matched' && h('small', {}, label(i.status))),
-      side('administrator')));
-  if (isOpen) {
-    const slot = h('div', { class: 'detail' }, h('p', {}, 'Loading…'));
-    li.append(slot);
-    ask<SourceRow[]>('rows', b.id, i.fund_key, i.reference_key).then(rows => slot.replaceChildren(...detail(b, i, rows)), e => slot.replaceChildren(h('p', { class: 'error' }, (e as Error).message)));
-  }
+    h('button', {
+      class: 'row', 'data-key': id, onclick: choose,
+      'aria-expanded': beside ? undefined : String(isOpen), 'aria-current': beside && isOpen ? 'true' : undefined,
+      tabindex: beside && !tabbable ? -1 : undefined, // arrow keys move between rows, so Tab goes straight to the open payment
+    },
+      h('span', { class: 'what' }, h('span', {}, i.status === 'matched' ? i.fund : label(i.status)), h('span', { class: 'mono' }, i.reference)),
+      side('internal'), side('administrator'),
+      h('span', { class: 'gap' }, h('span', { class: i.status === 'matched' || i.resolved ? 'done' : delta ? 'delta num' : 'even' }, i.status === 'matched' ? 'Matched' : i.resolved ? 'Resolved' : delta ? money(delta, true) : 'No cash gap'), i.resolved ? null : bar)));
+  if (isOpen && !beside) li.append(slot(b, i));
   return li;
 }
 const focusRow = (id: string) => document.querySelector<HTMLElement>(`[data-key=${CSS.escape(id)}]`)?.focus();
+const problem = (text: string, props: Record<string, unknown> = {}) => h('div', { class: 'error', ...props }, icon('alert'), h('span', {}, text));
 
 function detail(b: Batch, i: Item, rows: SourceRow[]) {
   const good = rows.filter(r => !r.problems.length);
   const differs = (field: 'effective' | 'event' | 'cents', r: SourceRow) => {
     if (i.status === 'matched' || i.status === 'split payment') return false;
     const other = good.filter(o => o.side !== r.side);
-    const size = (v: string | null) => (field === 'cents' ? v?.replace('-', '') : v);
-    return other.length > 0 && !other.some(o => size(o[field]) === size(r[field]));
+    const plain = (v: string | null) => (field === 'cents' ? v?.replace('-', '') : v);
+    return other.length > 0 && !other.some(o => plain(o[field]) === plain(r[field]));
   };
+  const cell = (value: string, off = false) => h('td', {}, off ? h('span', { class: 'off' }, value) : value);
   const record = (r: SourceRow) => {
-    const pair = (name: string, value: string, off = false) => [h('dt', {}, name), h('dd', { class: off ? 'off' : 'num' }, value)];
     const cents = r.cents === null ? null : BigInt(r.cents);
-    return h('div', { class: `record${r.problems.length ? ' bad' : ''}` },
-      h('h3', {}, r.problems.length ? `Set aside: ${r.problems.join(', ')}` : r.event === 'CALL' ? 'Capital call' : 'Distribution', h('span', {}, `Line ${r.line}`)),
-      h('dl', {}, ...pair('Fund', r.fund ?? 'Missing'),
-        ...pair('Date', r.effective ? new Date(`${r.effective}T00:00:00Z`).toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' }) : 'Unreadable', !r.problems.length && differs('effective', r)),
-        ...pair('Direction', r.event === 'CALL' ? 'Money in' : r.event ? 'Money out' : 'Unreadable', !r.problems.length && differs('event', r)),
-        ...pair('Amount', cents === null ? 'Unreadable' : money(cents < 0n ? -cents : cents), r.problems.length ? cents === null : differs('cents', r))),
-      h('div', { class: 'raw mono' }, h('span', { class: 'sr' }, 'Original row: '), r.fields.join(' | ')));
+    const bad = r.problems.length > 0;
+    return h('tbody', { class: 'record' },
+      bad && h('tr', {}, h('td', { colspan: 3, class: 'bad' }, `Set aside: ${r.problems.join(', ')}`)),
+      h('tr', {},
+        cell(r.effective ? new Date(`${r.effective}T00:00:00Z`).toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' }) : 'Unreadable', bad ? !r.effective : differs('effective', r)),
+        cell(r.event === 'CALL' ? 'Money in' : r.event ? 'Money out' : 'Unreadable', bad ? !r.event : differs('event', r)),
+        cell(cents === null ? 'Unreadable' : money(size(cents)), bad ? cents === null : differs('cents', r))),
+      h('tr', {}, h('td', { colspan: 3, class: 'raw mono' }, h('small', {}, `Line ${r.line}`), r.fields.join(' | '))));
   };
-  const column = (side: Side) => {
+  const group = (side: Side) => {
     const own = rows.filter(r => r.side === side);
-    return h('div', {}, h('h4', {}, TITLE[side]), ...(own.length ? own.slice(0, 20).map(record) : [h('div', { class: 'record' }, h('p', { class: 'empty' }, 'No row with this reference.'))]), own.length > 20 && h('p', {}, `And ${own.length - 20} more rows.`));
+    const wideRow = (text: string) => h('tbody', {}, h('tr', {}, h('td', { colspan: 3, class: 'empty' }, text)));
+    return [h('tbody', { class: 'side' }, h('tr', {}, h('th', { colspan: 3, scope: 'rowgroup' }, TITLE[side]))),
+      ...(own.length ? own.slice(0, 20).map(record) : [wideRow('No row with this reference.')]),
+      ...(own.length > 20 ? [wideRow(`And ${own.length - 20} more rows.`)] : [])];
   };
-  const parts: HTMLElement[] = [h('div', {}, ...explain(i, rows).map(t => h('p', {}, t))), h('div', { class: 'pair' }, ...SIDES.map(column))];
+  const parts: HTMLElement[] = [h('div', { class: 'why' }, ...explain(i, rows).map(t => h('p', {}, t))),
+    h('table', { class: 'rows' }, h('thead', {}, h('tr', {}, ...['Date', 'Direction', 'Amount'].map(t => h('th', { scope: 'col' }, t)))), ...SIDES.flatMap(group))];
   if (i.status === 'matched') return parts;
   if (i.resolved) {
-    parts.push(h('div', { class: 'resolution' }, h('b', {}, 'Resolved'), h('p', {}, i.note ?? '')),
+    parts.push(h('div', { class: 'resolution' }, h('b', {}, icon('check'), 'Resolved'), h('p', {}, i.note ?? '')),
       h('div', {}, h('button', { onclick: () => void review(b, i, 'reopened', '') }, 'Reopen')));
     return parts;
   }
   const note = h('textarea', { maxlength: 1000, required: true });
-  const problem = h('p', { class: 'error', hidden: true, role: 'alert' }, 'Add a short note first, so the next person knows why.');
-  parts.push(h('form', { class: 'detail', style: 'padding:0;border:0;gap:10px', novalidate: true, onsubmit: (e: Event) => {
+  const missing = problem('Add a short note first, so the next person knows why.', { role: 'alert' });
+  parts.push(h('form', { novalidate: true, onsubmit: (e: Event) => {
     e.preventDefault();
-    if (!note.value.trim()) { problem.hidden = false; note.focus(); return; }
+    if (!note.value.trim()) { note.parentElement!.after(missing); note.focus(); return; }
     void review(b, i, 'resolved', note.value);
-  } }, h('label', { class: 'note' }, 'What did you find?', note), problem, h('div', {}, h('button', { class: 'main' }, 'Mark resolved'))));
+  } }, h('label', { class: 'note' }, 'What did you find?', note), h('div', {}, h('button', { class: 'main' }, 'Mark resolved'))));
   return parts;
 }
 
 async function review(b: Batch, i: Item, action: 'resolved' | 'reopened', note: string) {
+  const at = listed(b).findIndex(x => key(x) === key(i));
   try {
     await ask('review', b.id, i.fund_key, i.reference_key, action, note);
     const next = await ask<Batch>('read', b.id, null);
     batch = { ...next, changes: b.changes };
-    open = null;
+    show(view, at); // carry on with the payment that took its place
     say(`${i.reference} ${action}. ${count(counts(batch).review, 'result needs', 'results need')} review.`);
   } catch (e) {
     error = (e as Error).message;
   }
   render();
-  (document.querySelector<HTMLElement>('.list .row') ?? document.querySelector<HTMLElement>('nav [aria-pressed=true]'))?.focus({ preventScroll: true });
+  const rows = document.querySelectorAll<HTMLElement>('.row');
+  (rows[Math.min(at, rows.length - 1)] ?? document.querySelector<HTMLElement>('nav [aria-pressed=true]'))?.focus({ preventScroll: true });
 }
 
 function asideList(b: Batch) {
   if (!b.setAside.length) return h('div', { class: 'list' }, h('p', { class: 'none-left' }, EMPTY.aside));
-  return h('div', {}, h('p', { style: 'margin-bottom:12px' }, 'These rows couldn’t be read, so they aren’t in the totals. Fix them in the file and replace it above.'),
+  return h('div', {}, h('p', { class: 'lead' }, 'These rows couldn’t be read, so they aren’t in the totals. Fix them in the file and replace it above.'),
     h('ul', { class: 'list' }, ...b.setAside.slice(0, shown).map(s => h('li', { class: 'aside' },
       h('h3', {}, `${TITLE[s.side]}, line ${s.line}: ${s.problems.join(', ')}`),
       h('ul', {}, ...s.fields.map((f, n) => h('li', {}, h('span', {}, `${s.header[n]?.trim() || `column ${n + 1}`}: `), f.trim() || 'blank')))))),
-    b.setAside.length > shown && h('div', { class: 'actions' }, h('button', { onclick: () => { shown += PAGE; render(); } }, `Show more (${b.setAside.length - shown} left)`)));
+    b.setAside.length > shown && h('div', { class: 'more' }, h('button', { onclick: () => { shown += PAGE; render(); } }, `Show more (${b.setAside.length - shown} left)`)));
 }
 
 function download(b: Batch) {
@@ -314,9 +392,21 @@ function download(b: Batch) {
 
 function render() {
   app.setAttribute('aria-busy', String(busy));
-  const main = batch ? results(batch) : start();
-  app.replaceChildren(...[error && h('p', { class: 'error', tabindex: -1 }, error), ...main].filter((n): n is HTMLElement => !!n));
+  const alert = error && problem(error, { tabindex: -1 });
+  const main = batch ? results(batch) : busy ? loading() : start();
+  app.replaceChildren(...[broken && alert ? h('div', { class: 'broken' }, alert, h('button', { onclick: () => location.reload() }, 'Reload the page')) : alert, main].filter((n): n is HTMLDivElement => !!n));
 }
+wide.addEventListener('change', render);
+document.querySelector<HTMLElement>('#theme')!.onclick = () => {
+  const root = document.documentElement;
+  const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  root.dataset.theme = next;
+  try {
+    // Matching the system again means following it again.
+    if ((next === 'dark') === matchMedia('(prefers-color-scheme:dark)').matches) localStorage.removeItem('fundflow-theme');
+    else localStorage.setItem('fundflow-theme', next);
+  } catch { /* the theme still applies to this visit */ }
+};
 // A file dropped outside a page would otherwise replace the app.
 for (const type of ['dragover', 'drop']) addEventListener(type, e => e.preventDefault());
 render();

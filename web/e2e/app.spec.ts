@@ -92,14 +92,18 @@ test('download the results', async ({ page }) => {
 
 test('works with the keyboard and at every width', async ({ page }, info) => {
   test.skip(info.project.name !== 'chromium');
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
+  for (let n = 0; n < 3; n++) await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Try the example' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(heading(page)).toBeFocused({ timeout: 30_000 });
   await row(page, 'SF-2002').focus();
   await page.keyboard.press('Enter');
-  await expect(row(page, 'SF-2002')).toHaveAttribute('aria-expanded', 'true');
+  await expect(row(page, 'SF-2002')).toHaveAttribute('aria-current', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(row(page, 'LF-3006')).toBeFocused();
+  await expect(page.locator('.pane')).toContainText('The administrator has no record of this');
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('What did you find?')).toBeFocused();
   for (const width of [320, 390, 700, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     await fits(page);
@@ -107,4 +111,24 @@ test('works with the keyboard and at every width', async ({ page }, info) => {
   await page.setViewportSize({ width: 1200, height: 900 });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.screenshot({ path: info.outputPath('dark.png'), fullPage: true });
+});
+
+test('choose a theme and keep it', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await load(page); // reloading halfway through the download would log an error
+  await page.getByRole('button', { name: 'Dark theme' }).click();
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('button', { name: 'Light theme' }).click();
+  expect(await page.evaluate(() => localStorage.length)).toBe(0);
+  await load(page);
+});
+
+test('explain a failed database download', async ({ page }) => {
+  await page.route(/\.(wasm|data)$/, route => route.abort());
+  await page.reload();
+  await page.getByRole('button', { name: 'Try the example' }).click();
+  await expect(page.locator('.error')).toContainText(/database (didn’t download|could not start)/, { timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Reload the page' })).toBeVisible();
+  problems.length = 0; // the browser logs the blocked download itself
 });
