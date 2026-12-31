@@ -1,6 +1,17 @@
-# FundFlow · Local reconciliation
+# FundFlow
 
-Compare two complete synthetic USD ledger snapshots, account for every source line and investigate differences. No network service, cloud account or homelab is required.
+A fund keeps its own record of every payment, and so does its administrator. FundFlow compares the two, explains each difference in plain words and traces it back to the original rows.
+
+**[Try it in your browser](https://tasobuilds.com/#fundflow)**
+
+![FundFlow showing eight payments that disagree, with one payment's original rows open](docs/review.png)
+
+*All funds and payments shown are made up.*
+
+There are two ways to run it, and both use the same SQL rules:
+
+- **A web app** that runs PostgreSQL inside the browser, so files never leave your device.
+- **A command line version** in Python that keeps every import and writes HTML and JSON reports.
 
 ## Web app
 
@@ -59,3 +70,7 @@ Tested on Apple silicon macOS with Python 3.12. Use a clean checkout and the fol
     ./fundflow demo
 
 This local runner uses the PostgreSQL 16.2 binaries bundled with pgserver 0.1.4. Keep the checkout path short for Unix sockets. Use only with fictional test data on this Mac. Before deployment use a maintained server release, separate roles, migrations, tested backups and a persistent service. Do not transfer .venv or the cluster between operating systems.
+
+## License
+
+The code is public to read, but it isn't open source. See [LICENSE](LICENSE).
