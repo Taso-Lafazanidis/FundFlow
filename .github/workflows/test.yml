@@ -17,3 +17,19 @@ jobs:
       - run: python -m venv .venv
       - run: '.venv/bin/python -m pip install --only-binary=:all: -r requirements.lock'
       - run: ./fundflow test
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run e2e

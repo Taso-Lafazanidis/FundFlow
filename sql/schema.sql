@@ -77,3 +77,15 @@ $$;
 CREATE OR REPLACE FUNCTION reference_key(value text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
     SELECT upper(clean(value))
 $$;
+
+-- What a reviewer decided about one result. Append only, so earlier decisions stay visible.
+CREATE TABLE IF NOT EXISTS review_event (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    batch_id bigint NOT NULL,
+    fund_key text NOT NULL,
+    reference_key text NOT NULL,
+    action text NOT NULL CHECK (action IN ('resolved','reopened')),
+    note text NOT NULL CHECK (length(note) <= 1000 AND (action = 'reopened' OR btrim(note) <> '')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (batch_id,fund_key,reference_key) REFERENCES comparison
+);
