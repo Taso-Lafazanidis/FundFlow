@@ -1,0 +1,7 @@
+fund_id,reference,trade_date,event,currency,amount
+"Harbor Example Fund IV, L.P.",Inv-101,2026-12-01,CALL,USD,"$250,000.00"
+"Harbor Example Fund IV, L.P.",Inv-102,2026-12-03,CALL,USD,100000
+"Harbor Example Fund IV, L.P.",Inv-103,2026-12-07,DISTRIBUTION,USD,40000.00
+"Harbor Example Fund IV, L.P.",,2026-12-08,CALL,USD,12500.00
+"Harbor Example Fund IV, L.P.",Inv-105,2026-12-09,CALL,USD,"1,00.00"
+"Harbor Example Fund IV, L.P.",Inv-106,2026-12-10,CALL,EUR,9000.00
